@@ -8,14 +8,15 @@ class UTexture2D;
 
 enum class EKDPhase : uint8
 {
-    Title, Blackout, Wake, Approach, Stand, FirstFight, Escape, Whiteout, Result
+    Title, Blackout, Wake, Approach, Stand, FirstFight, Escape, Whiteout, Result, Caught, GameOver
 };
 
 class SKDOverlay final : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SKDOverlay) : _TitleTexture(nullptr) {}
+    SLATE_BEGIN_ARGS(SKDOverlay) : _TitleTexture(nullptr), _AgreementTexture(nullptr) {}
         SLATE_ARGUMENT(UTexture2D*, TitleTexture)
+        SLATE_ARGUMENT(UTexture2D*, AgreementTexture)
     SLATE_END_ARGS()
 
     void Construct(const FArguments& InArgs);
@@ -35,5 +36,6 @@ private:
         FSlateWindowElementList& Elements, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
 
     FSlateBrush Artwork;
+    FSlateBrush Agreement;
     float ArtAspect = 16.f / 9.f;
 };

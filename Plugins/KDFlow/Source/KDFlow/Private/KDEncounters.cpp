@@ -91,6 +91,7 @@ void FKDEncounters::Reset()
     bReachedAisle = false;
     FRobot& First = Robots[0];
     First.bDown = false;
+    First.bTouchedPlayer = false;
     if (ACharacter* Intro = First.Actor.Get())
     {
         Intro->SetActorHiddenInGame(true);
@@ -100,9 +101,16 @@ void FKDEncounters::Reset()
     }
 }
 
-void FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
+void FKDEncounters::RegisterContact(AActor* OtherActor)
 {
-    if (!Player || Robots.IsEmpty() || !Robots[0].Actor.IsValid()) return;
+    for (FRobot& Robot : Robots)
+        if (!Robot.bDown && Robot.Actor.Get() == OtherActor)
+            Robot.bTouchedPlayer = true;
+}
+
+bool FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
+{
+    if (!Player || Robots.IsEmpty() || !Robots[0].Actor.IsValid()) return false;
     const FVector Pawn = Player->GetActorLocation();
     UClass* Class = Robots[0].Actor->GetClass();
     if (bFreePlay && IntroDefeated())
@@ -116,7 +124,8 @@ void FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
     }
 
     FBoolProperty* Hit = FindFProperty<FBoolProperty>(Class, TEXT("IsHitReacting"));
-    if (!Hit) return;
+    if (!Hit) return false;
+    bool bCaught = false;
     for (int32 Index = 0; Index < Robots.Num(); ++Index)
     {
         FRobot& Robot = Robots[Index];
@@ -131,6 +140,13 @@ void FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
             Enemy->SetActorEnableCollision(false);
             Robot.bDown = true;
             ++DownCount;
+            continue;
+        }
+
+        if (Robot.bTouchedPlayer)
+        {
+            Robot.Play(TEXT("PlayIdle"));
+            bCaught = true;
             continue;
         }
 
@@ -160,12 +176,8 @@ void FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
         if (!Direction.IsNearlyZero())
             Enemy->SetActorRotation(FMath::RInterpConstantTo(Enemy->GetActorRotation(), Direction.Rotation(), DeltaSeconds, 360));
 
-        if (FVector::DistSquared2D(Pawn, Here) < FMath::Square(100.0))
-        {
-            Robot.Play(TEXT("PlayIdle"));
-            continue;
-        }
         Robot.Play(Index == 0 && !bReachedAisle ? TEXT("PlayWalk") : TEXT("PlayRun"));
         Enemy->AddMovementInput(Direction, 1, true);
     }
+    return bCaught;
 }

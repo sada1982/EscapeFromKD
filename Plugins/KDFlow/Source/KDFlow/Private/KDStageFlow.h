@@ -41,6 +41,9 @@ private:
     TObjectPtr<UTexture2D> TitleTexture;
 
     UPROPERTY()
+    TObjectPtr<UTexture2D> AgreementTexture;
+
+    UPROPERTY()
     TObjectPtr<UKDSeatView> SeatView;
 
     TWeakObjectPtr<APlayerController> Player;
@@ -52,6 +55,9 @@ private:
     FRotator StartView;
     float LookYaw = 0.f;
     bool bEquipped = false;
+
+    UFUNCTION()
+    void OnPlayerHit(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit);
 
     void Initialize(APlayerController* PC);
     void Enter(EKDPhase Phase);

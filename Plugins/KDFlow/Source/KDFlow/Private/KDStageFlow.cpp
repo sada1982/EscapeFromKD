@@ -46,11 +46,20 @@ void AKDStageFlow::Initialize(APlayerController* PC)
 
     const FString Art = FPaths::ProjectPluginsDir() / TEXT("KDFlow/Resources/Title.png");
     TitleTexture = FImageUtils::ImportFileAsTexture2D(Art);
-    Overlay = SNew(SKDOverlay).TitleTexture(TitleTexture.Get());
+    AgreementTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Main/Enemy/AdmissionRobot/Textures/T_AdmissionAgreement_BaseColor.T_AdmissionAgreement_BaseColor"));
+    Overlay = SNew(SKDOverlay).TitleTexture(TitleTexture.Get()).AgreementTexture(AgreementTexture.Get());
+    You->OnActorHit.AddDynamic(this, &AKDStageFlow::OnPlayerHit);
     GetWorld()->GetGameViewport()->AddViewportWidgetContent(Overlay.ToSharedRef(), 1000);
     Encounters.Initialize(GetWorld());
     Overlay->Total = Encounters.Total();
     Enter(EKDPhase::Title);
+}
+
+void AKDStageFlow::OnPlayerHit(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit)
+{
+    if (Overlay && (Overlay->Phase == EKDPhase::FirstFight || Overlay->Phase == EKDPhase::Escape) &&
+        Cast<ACharacter>(OtherActor))
+        Encounters.RegisterContact(OtherActor);
 }
 
 void AKDStageFlow::SetRifleVisible(bool bVisible)
@@ -84,7 +93,7 @@ void AKDStageFlow::Enter(EKDPhase Phase)
 {
     static const FName Names[] = {
         TEXT("Title"), TEXT("Blackout"), TEXT("Wake"), TEXT("Approach"), TEXT("Stand"),
-        TEXT("FirstFight"), TEXT("Escape"), TEXT("Whiteout"), TEXT("Result")
+        TEXT("FirstFight"), TEXT("Escape"), TEXT("Whiteout"), TEXT("Result"), TEXT("Caught"), TEXT("GameOver")
     };
     PhaseName = Names[static_cast<uint8>(Phase)];
     Overlay->Phase = Phase;
@@ -109,9 +118,11 @@ void AKDStageFlow::Enter(EKDPhase Phase)
         You->EnableInput(Player.Get());
         if (Reticle.IsValid()) Reticle->SetVisibility(ESlateVisibility::HitTestInvisible);
         break;
+    case EKDPhase::Caught:
     case EKDPhase::Escape:
         for (UBoxComponent* Door : TInlineComponentArray<UBoxComponent*>(this))
             Door->DestroyComponent();
+        if (Phase == EKDPhase::Caught) Finish();
         break;
     case EKDPhase::Whiteout:
         Finish();
@@ -179,10 +190,11 @@ void AKDStageFlow::Tick(float DeltaSeconds)
 
     const EKDPhase Phase = Overlay->Phase;
     const float Time = Overlay->PhaseTime += DeltaSeconds;
-    if (Phase == EKDPhase::Title || Phase == EKDPhase::Result)
+    if (Phase == EKDPhase::Title || Phase == EKDPhase::Result || Phase == EKDPhase::GameOver)
     {
         UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-        Overlay->bReady = Time >= (Phase == EKDPhase::Title ? .2f : .65f) && Viewport && !Viewport->IgnoreInput();
+        const float Delay = Phase == EKDPhase::GameOver ? 2.45f : (Phase == EKDPhase::Title ? .2f : .65f);
+        Overlay->bReady = Time >= Delay && Viewport && !Viewport->IgnoreInput();
         if (Overlay->bReady && Player->WasInputKeyJustPressed(EKeys::AnyKey))
         {
             if (Phase == EKDPhase::Title)
@@ -194,9 +206,14 @@ void AKDStageFlow::Tick(float DeltaSeconds)
     }
     if (Phase >= EKDPhase::Approach && Phase <= EKDPhase::Escape)
     {
-        Encounters.Tick(DeltaSeconds, You.Get(), Phase == EKDPhase::Escape);
+        const bool bCaught = Encounters.Tick(DeltaSeconds, You.Get(), Phase == EKDPhase::Escape);
         KillCount = Encounters.Defeated();
         Overlay->Kills = KillCount;
+        if (bCaught)
+        {
+            Enter(EKDPhase::Caught);
+            return;
+        }
     }
     if (Phase == EKDPhase::Wake || Phase == EKDPhase::Approach)
     {
@@ -213,12 +230,19 @@ void AKDStageFlow::Tick(float DeltaSeconds)
         if (Time >= .8f) Enter(EKDPhase::Wake);
         break;
     case EKDPhase::Wake:
-        Overlay->Progress = FMath::Clamp((Time - .25f) / 1.25f, 0.f, 1.f);
+        if (Time < 1.35f)
+            Overlay->Progress = FMath::Clamp((Time - .25f) / .45f, 0.f, 1.f);
+        else
+        {
+            const float Blink = Time - (Time < 1.77f ? 1.35f : 1.77f);
+            const float Open = Blink < .10f ? 1.f - Blink / .10f : (Blink - .15f) / .16f;
+            Overlay->Progress = FMath::Clamp(Open, 0.f, 1.f);
+        }
         if (Time >= 2.45f) Enter(EKDPhase::Approach);
         break;
     case EKDPhase::Approach:
         Overlay->Progress = FMath::Min(Time / 2.f, 1.f);
-        if (Time >= 2.f) Enter(EKDPhase::Stand);
+        if (Encounters.IntroRunning()) Enter(EKDPhase::Stand);
         break;
     case EKDPhase::Stand:
     {
@@ -243,6 +267,10 @@ void AKDStageFlow::Tick(float DeltaSeconds)
             Enter(EKDPhase::Whiteout);
         break;
     }
+    case EKDPhase::Caught:
+        Overlay->Progress = FMath::Min(Time, 1.f);
+        if (Time >= 1.f - UE_KINDA_SMALL_NUMBER) Enter(EKDPhase::GameOver);
+        break;
     case EKDPhase::Whiteout:
         Overlay->Progress = FMath::Min(Time / 2.35f, 1.f);
         if (Time >= 2.55f) Enter(EKDPhase::Result);
@@ -254,6 +282,7 @@ void AKDStageFlow::Tick(float DeltaSeconds)
 
 void AKDStageFlow::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (You.IsValid()) You->OnActorHit.RemoveDynamic(this, &AKDStageFlow::OnPlayerHit);
     if (Overlay)
     {
         if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())

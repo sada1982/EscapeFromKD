@@ -22,6 +22,13 @@ void SKDOverlay::Construct(const FArguments& InArgs)
         Artwork.SetImageSize(FVector2f(float(Texture->GetSizeX()), float(Texture->GetSizeY())));
         ArtAspect = float(Texture->GetSizeX()) / FMath::Max(1, Texture->GetSizeY());
     }
+    if (UTexture2D* Paper = InArgs._AgreementTexture)
+    {
+        Agreement.SetResourceObject(Paper);
+        Agreement.DrawAs = ESlateBrushDrawType::Image;
+        Agreement.ImageType = ESlateBrushImageType::FullColor;
+        Agreement.SetImageSize(FVector2f(Paper->GetSizeX(), Paper->GetSizeY()));
+    }
 }
 
 static void DrawEyelids(const FGeometry& Geometry, FSlateWindowElementList& Elements, int32 Layer, float Open)
@@ -163,6 +170,86 @@ int32 SKDOverlay::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FS
         Text(FString::Printf(TEXT("%dF"), Floor), X, Y, 24, Ice, false, TEXT("Bold"));
         Box(X + 62.f * S, Y - 13.f * S, 2.f * S, 26.f * S, Ice.CopyWithNewOpacity(0.65f));
         Text(Floor == 1 ? TEXT("正面玄関から脱出する") : TEXT("下り階段を目指す"), X + 85.f * S, Y, 18, White);
+    }
+    else if (Phase == EKDPhase::Caught)
+    {
+        Box(0, 0, W, H, FLinearColor::Black.CopyWithNewOpacity(Fade));
+    }
+    else if (Phase == EKDPhase::GameOver)
+    {
+        const float U = FMath::Min(W / 1500.f, H / 1080.f);
+        const float Ratio = U / S;
+        const float Center = W * .5f;
+        const float Top = H * .5f - 540.f * U;
+        const FLinearColor Gold(1.f, .66f, .20f);
+        const FLinearColor Navy(.018f, .062f, .085f);
+        Box(0, 0, W, H, Navy);
+        Shade(0, 0, Center, H, true, false);
+        Shade(Center, 0, Center, H, true, true);
+
+        FRandomStream Confetti(73);
+        for (int32 I = 0; I < 72; ++I)
+        {
+            const float X = W * Confetti.FRand();
+            const float Y = FMath::Fmod(H * Confetti.FRand() + PhaseTime * U * (32 + I % 7 * 11), H);
+            const float Angle = I + PhaseTime * .8f;
+            const float Piece = U * (4 + I % 5);
+            const FLinearColor Color = I % 3 ? Gold : Ice;
+            FSlateDrawElement::MakeRotatedBox(Elements, ++LayerId, Bounds(X, Y, Piece, Piece * 2.5f), Solid,
+                ESlateDrawEffect::None, Angle, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement,
+                Color.CopyWithNewOpacity(.24f + .42f * FMath::Abs(FMath::Sin(Angle))));
+        }
+
+        Text(TEXT("GAME OVER"), Center, Top + 48 * U, 19 * Ratio, Ice, true, TEXT("Bold"), 280);
+        for (int32 Side : {-1, 1})
+            Box(Center + (Side * 183 - 52) * U, Top + 48 * U, 104 * U, 2 * U, Ice);
+        const float Heading = Top + 148 * U;
+        Text(TEXT("入学おめでとう！"), Center, Heading + 5 * U, 96 * Ratio, FLinearColor(.42f, .13f, .015f), true, TEXT("Black"), 40);
+        Text(TEXT("入学おめでとう！"), Center, Heading, 96 * Ratio, FLinearColor(1.f, .83f, .43f), true, TEXT("Black"), 40);
+
+        const float P = U * .55f;
+        const float X = Center - 800 * P;
+        const float Y = Top + 252 * U;
+        Box(X - 16 * U, Y - 16 * U, 1600 * P + 32 * U, 2260 * P, Ink);
+        Box(X - 4 * U, Y - 4 * U, 1600 * P + 8 * U, 2260 * P, Gold);
+        FSlateDrawElement::MakeBox(Elements, ++LayerId, Bounds(X, Y, 1600 * P, 2260 * P), &Agreement,
+            ESlateDrawEffect::NoPixelSnapping, White);
+
+        // Use the original 1600 x 2260 form coordinates for the pen strokes.
+        auto Stroke = [&](float Start, float Duration, TArray<FVector2f> Points)
+        {
+            if (PhaseTime <= Start) return;
+            const float End = FMath::Min((PhaseTime - Start) / Duration, 1.f) * (Points.Num() - 1);
+            const int32 Last = FMath::CeilToInt(End);
+            Points.SetNum(Last + 1);
+            Points[Last] = FMath::Lerp(Points[Last - 1], Points[Last], End - (Last - 1));
+            for (FVector2f& V : Points) V = FVector2f(X, Y) + V * P;
+            FSlateDrawElement::MakeLines(Elements, ++LayerId, Geometry.ToPaintGeometry(), MoveTemp(Points),
+                ESlateDrawEffect::None, FLinearColor(.009f, .048f, .28f), true, 11 * P);
+        };
+        Stroke(.9f, .40f, {{449,616},{466,573},{501,533},{532,521},{543,534},{538,566},{524,620},
+            {530,646},{556,648},{593,626},{644,575},{692,504},{664,574},{623,661},{581,720},
+            {539,751},{505,753},{496,731},{521,706},{592,676},{714,631}});
+        Stroke(1.30f, .38f, {{766,591},{738,584},{707,600},{684,638},{686,666},{704,673},{738,656},
+            {763,618},{758,594},{744,599},{759,621},{797,615},{846,578},{811,649},{824,670},
+            {852,657},{917,573},{887,639},{893,654},{933,642},{999,602},{1072,589}});
+        Stroke(1.68f, .16f, {{465,714},{562,693},{777,663},{1010,644},{1240,640},{1041,674}});
+        Stroke(1.93f, .14f, {{748,1140},{782,1184},{848,1088}});
+        Stroke(2.15f, .14f, {{1133,1140},{1167,1184},{1233,1088}});
+
+        const float Left = X * .5f;
+        const int32 Centis = FMath::FloorToInt(PlaySeconds * 100.f);
+        Text(TEXT("生存タイム"), Left, Top + 520 * U, 21 * Ratio, Ice, true);
+        Text(TEXT("撃破数"), W - Left, Top + 520 * U, 21 * Ratio, Ice, true);
+        Text(FString::Printf(TEXT("%02d:%02d.%02d"), Centis / 6000, (Centis / 100) % 60, Centis % 100),
+            Left, Top + 584 * U, 35 * Ratio, White, true, TEXT("Bold"));
+        Text(FString::Printf(TEXT("%d / %d"), Kills, Total), W - Left, Top + 584 * U, 35 * Ratio, White, true, TEXT("Bold"));
+        Shade(0, Top + 930 * U, W, 72 * U, false, true);
+        Box(0, Top + 1002 * U, W, H - Top - 1002 * U, Ink);
+        if (bReady)
+            Text(TEXT("クリック または キー入力でタイトルへ"), Center, Top + 1030 * U, 22 * Ratio, White, true);
+        if (PhaseTime < 1.f)
+            Box(0, 0, W, H, FLinearColor::Black.CopyWithNewOpacity(1.f - FMath::SmoothStep(0.f, 1.f, PhaseTime)));
     }
     else if (Phase == EKDPhase::Whiteout)
     {
