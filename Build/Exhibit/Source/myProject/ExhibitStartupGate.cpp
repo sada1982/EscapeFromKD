@@ -13,6 +13,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "PipelineStateCache.h"
 #include "RenderTimer.h"
 #include "RenderingThread.h"
@@ -192,6 +194,20 @@ void FExhibitStartupGate::SwitchCorridorView(EWarmView Next, uint64 Now)
         CorridorDraws = CorridorQpc ? Draws - PhaseDraws : 0;
         ViewApplications = CorridorView->Applications;
         SampledView = CorridorView->LastView;
+        if (Player.IsValid())
+        {
+            // Prime the same pooled effects behind the loading cover without firing a shot.
+            const FVector Point = StartingPawn + FVector::UpVector * 60 + Player->GetControlRotation().Vector() * 150;
+            for (const TCHAR* Path : {
+                TEXT("/Game/Effects/Weapons/Rifle/NS_RifleMuzzleFlash.NS_RifleMuzzleFlash"),
+                TEXT("/Game/Effects/Weapons/NS_EnemyHitSparks.NS_EnemyHitSparks"),
+                TEXT("/Game/Effects/Weapons/Rifle/NS_RifleImpact.NS_RifleImpact") })
+            {
+                if (UNiagaraSystem* System = FindObject<UNiagaraSystem>(nullptr, Path))
+                    UNiagaraFunctionLibrary::SpawnSystemAtLocation(Player.Get(), System, Point,
+                        Player->GetControlRotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease, false);
+            }
+        }
     }
     if (Player.IsValid() && Player->PlayerCameraManager) Player->PlayerCameraManager->SetGameCameraCutThisFrame();
     PhaseDraws = Draws;

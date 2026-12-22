@@ -48,6 +48,8 @@ private:
     TWeakObjectPtr<UUserWidget> Reticle;
     TSharedPtr<SKDOverlay> Overlay;
     FKDEncounters Encounters;
+    FTransform StartPose;
+    FRotator StartView;
     float LookYaw = 0.f;
     bool bEquipped = false;
 
@@ -56,4 +58,5 @@ private:
     void SetRifleVisible(bool bVisible);
     void LockDoors();
     void Finish();
+    void ReturnToTitle();
 };

@@ -11,6 +11,7 @@ class FKDEncounters
 public:
     void Initialize(UWorld* World);
     void StartIntro();
+    void Reset();
     void Tick(float DeltaSeconds, APawn* Player, bool bFreePlay);
     bool IntroDefeated() const { return !Robots.IsEmpty() && Robots[0].bDown; }
     int32 Defeated() const { return DownCount; }

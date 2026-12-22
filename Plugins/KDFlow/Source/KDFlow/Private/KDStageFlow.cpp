@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Components/ChildActorComponent.h"
+#include "Components/DecalComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -10,7 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "ImageUtils.h"
-#include "Kismet/GameplayStatics.h"
+#include "UObject/UnrealType.h"
 
 bool UKDSeatView::ModifyCamera(float DeltaTime, FMinimalViewInfo& View)
 {
@@ -35,6 +36,8 @@ void AKDStageFlow::Initialize(APlayerController* PC)
 {
     Player = PC;
     You = PC->GetPawn();
+    StartPose = You->GetActorTransform();
+    StartView = PC->GetControlRotation();
     You->DisableInput(PC);
     PC->SetIgnoreMoveInput(true);
     if (const FObjectPropertyBase* Ref = FindFProperty<FObjectPropertyBase>(You->GetClass(), TEXT("ReticleWidget")))
@@ -120,13 +123,45 @@ void AKDStageFlow::Enter(EKDPhase Phase)
 
 void AKDStageFlow::Finish()
 {
+    if (FBoolProperty* ADS = FindFProperty<FBoolProperty>(You->GetClass(), TEXT("IsADS")))
+        ADS->SetPropertyValue_InContainer(You.Get(), false);
     if (UFunction* Stop = You->FindFunction(TEXT("StopFiring")))
         You->ProcessEvent(Stop, nullptr);
     You->DisableInput(Player.Get());
     Player->SetIgnoreMoveInput(true);
     if (ACharacter* Character = Cast<ACharacter>(You.Get()))
+    {
+        Character->StopJumping();
         Character->GetCharacterMovement()->StopMovementImmediately();
+    }
     if (Reticle.IsValid()) Reticle->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void AKDStageFlow::ReturnToTitle()
+{
+    if (FArrayProperty* Marks = FindFProperty<FArrayProperty>(You->GetClass(), TEXT("TrackedBulletMarks")))
+    {
+        if (FObjectPropertyBase* Item = CastField<FObjectPropertyBase>(Marks->Inner))
+        {
+            FScriptArrayHelper List(Marks, Marks->ContainerPtrToValuePtr<void>(You.Get()));
+            for (int32 Index = 0; Index < List.Num(); ++Index)
+            {
+                auto* Decal = Cast<UDecalComponent>(Item->GetObjectPropertyValue(List.GetRawPtr(Index)));
+                if (IsValid(Decal)) Decal->DestroyComponent();
+            }
+            List.EmptyValues();
+        }
+    }
+    Encounters.Reset();
+    You->SetActorTransform(StartPose, false, nullptr, ETeleportType::TeleportPhysics);
+    Player->SetControlRotation(StartView);
+    Player->PlayerCameraManager->SetGameCameraCutThisFrame();
+    LookYaw = 0.f;
+    KillCount = 0;
+    Overlay->Kills = 0;
+    Overlay->PlaySeconds = 0.f;
+    Overlay->Floor = 3;
+    Enter(EKDPhase::Title);
 }
 
 void AKDStageFlow::Tick(float DeltaSeconds)
@@ -153,7 +188,7 @@ void AKDStageFlow::Tick(float DeltaSeconds)
             if (Phase == EKDPhase::Title)
                 Enter(EKDPhase::Blackout);
             else
-                UGameplayStatics::OpenLevel(this, TEXT("/Game/Main/Stage/KDStage"));
+                ReturnToTitle();
         }
         return;
     }

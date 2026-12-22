@@ -80,6 +80,26 @@ void FKDEncounters::StartIntro()
     Robots[0].Play(TEXT("PlayWalk"));
 }
 
+void FKDEncounters::Reset()
+{
+    for (int32 Index = 1; Index < Robots.Num(); ++Index)
+        if (ACharacter* Robot = Robots[Index].Actor.Get())
+            Robot->Destroy();
+    if (Robots.IsEmpty()) return;
+    Robots.SetNum(1);
+    DownCount = 0;
+    bReachedAisle = false;
+    FRobot& First = Robots[0];
+    First.bDown = false;
+    if (ACharacter* Intro = First.Actor.Get())
+    {
+        Intro->SetActorHiddenInGame(true);
+        Intro->SetActorEnableCollision(false);
+        Intro->GetCharacterMovement()->DisableMovement();
+        First.Play(TEXT("PlayIdle"));
+    }
+}
+
 void FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
 {
     if (!Player || Robots.IsEmpty() || !Robots[0].Actor.IsValid()) return;
