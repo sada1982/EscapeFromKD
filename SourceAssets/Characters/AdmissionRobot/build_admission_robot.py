@@ -416,21 +416,19 @@ def animate_pose(kind,frame,length):
         yaw=.038*math.sin(cycle)
         roll=.026*math.sin(cycle)
     elif kind=='Fall':
-        dz=-.795*falling-.06*math.sin(math.pi*fall_t)
-        lean=.03+.05*math.sin(math.pi*fall_t)
-        yaw=-.10*falling
-        roll=-1.48*falling
+        dz=-.83*falling
+        lean=.03*(1-falling)-math.pi*.5*falling
+        yaw=0
+        roll=0
     else:
         dz=.003*math.sin(cycle)
         lean=.008*math.sin(cycle)
         yaw=0
         roll=0
     rotation=Quaternion((0,0,1),yaw)@Quaternion((0,1,0),roll)@Quaternion((1,0,0),lean)
-    pelvis=Vector((-.12*falling,0,.97+dz))
+    pelvis=Vector((0,.12*falling,.97+dz))
     def transform(p):
         result=pelvis+rotation@(Vector(p)-Vector((0,0,.97)))
-        if kind=='Fall':
-            result.z+=.075*falling*max(0,min(1,(p[2]-.97)/.50))
         return result
     world={}
     world['root']=(Vector((0,0,0)),Vector((0,0,.15)),Quaternion())
@@ -456,9 +454,9 @@ def animate_pose(kind,frame,length):
                 ankle_local.z+= (.12 if sign==1 else .04)*falling
             ankle=transform(ankle_local)
             if kind=='Fall':
-                final_ankle=Vector((.57,-.12,.16)) if sign==1 else Vector((.63,.03,.10))
+                final_ankle=Vector((sign*.145,-.71 if sign==1 else -.62,.10))
                 final_min=min((final_ankle+rotation@(vertex-bones['foot_'+suffix]['head'])).z for vertex in foot_vertices[suffix])
-                final_ankle.z+=(.085 if sign==1 else .005)-final_min
+                final_ankle.z+=.005-final_min
                 ankle=ankle.lerp(final_ankle,falling)
             knee=ik_joint(hip,ankle,(bones['thigh_'+suffix]['tail']-bones['thigh_'+suffix]['head']).length,(bones['calf_'+suffix]['tail']-bones['calf_'+suffix]['head']).length,rotation@Vector((0,-1,0)))
             toe=ankle+rotation@(bones['foot_'+suffix]['tail']-bones['foot_'+suffix]['head'])
@@ -476,10 +474,11 @@ def animate_pose(kind,frame,length):
             elif kind=='Walk':
                 wrist_local+=Vector((0,-.008*math.sin(cycle),.01*math.sin(2*cycle)))
             elif kind=='Fall':
-                wrist_local+=Vector((.11,-.04,.06))*falling
+                wrist_local=wrist_local.lerp(Vector((.59,.03,1.09)),falling)
             wrist=transform(wrist_local)
             hand_tail=wrist+rotation@(bones['hand_l']['tail']-bones['hand_l']['head'])
-            elbow=ik_joint(shoulder,wrist,(bones['upperarm_l']['tail']-bones['upperarm_l']['head']).length,(bones['lowerarm_l']['tail']-bones['lowerarm_l']['head']).length,rotation@Vector((.6,.3,-1)))
+            elbow_hint=rotation@Vector((.6-.2*falling,.3-.155*falling,-1))
+            elbow=ik_joint(shoulder,wrist,(bones['upperarm_l']['tail']-bones['upperarm_l']['head']).length,(bones['lowerarm_l']['tail']-bones['lowerarm_l']['head']).length,elbow_hint)
         else:
             wrist_local=bones['hand_r']['head'].copy()
             if kind=='Walk':
@@ -488,10 +487,10 @@ def animate_pose(kind,frame,length):
                 wrist_local=Vector((-.34,-.13-.19*math.cos(cycle),1.17+.06*math.sin(cycle)))
             wrist=transform(wrist_local)
             if kind=='Fall':
-                wrist=wrist.lerp(Vector((-.40,-.26,.25)),falling)
+                wrist=wrist.lerp(Vector((-.45,.13,.085)),falling)
             elbow_hint=rotation@Vector((-.5,.35,-.7))
             if kind=='Fall':
-                elbow_hint=elbow_hint.lerp(Vector((0,0,1)),falling)
+                elbow_hint=elbow_hint.lerp(Vector((-1,.15,-.1)),falling)
             elbow=ik_joint(shoulder,wrist,(bones['upperarm_r']['tail']-bones['upperarm_r']['head']).length,(bones['lowerarm_r']['tail']-bones['lowerarm_r']['head']).length,elbow_hint)
             hand_tail=wrist+(wrist-elbow).normalized()*(bones['hand_r']['tail']-bones['hand_r']['head']).length
         world['upperarm_'+suffix]=(shoulder,elbow,rotation)
@@ -621,7 +620,7 @@ report={
     'document_choices':['はい','YES'],
     'actions':{k:{'name':v.name,'fps':30,'frames':[1,specs[k]+1],'duration_seconds':specs[k]/30,'loop':k!='Fall','speed_cm_s':90 if k=='Walk' else 180 if k=='Run' else 0} for k,v in actions.items()},
     'skinning':'Rigid segmented plates weighted to deformation bones; clipboard is independent rigid geometry weighted to document bone.',
-    'ue_note':'Import SK_AdmissionRobot_All.fbx with animations, convert scene and units. Verify character is approximately 189 cm tall. Locomotion clips are in-place. Fall finishes in side-lying pose and must not loop.'
+    'ue_note':'Import SK_AdmissionRobot_All.fbx with animations, convert scene and units. Verify character is approximately 189 cm tall. Locomotion clips are in-place. Fall finishes face-up and must not loop.'
 }
 (ROOT/'build_report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
 for kind,frame in [('Idle',1),('Walk',8),('Run',7),('Fall',44)]:

@@ -204,6 +204,7 @@ void AKDStageFlow::Tick(float DeltaSeconds)
         }
         return;
     }
+    Encounters.UpdateFalls(DeltaSeconds);
     if (Phase >= EKDPhase::Approach && Phase <= EKDPhase::Escape)
     {
         const bool bCaught = Encounters.Tick(DeltaSeconds, You.Get(), Phase == EKDPhase::Escape);

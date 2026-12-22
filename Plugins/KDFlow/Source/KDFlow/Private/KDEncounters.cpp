@@ -1,9 +1,18 @@
 #include "KDEncounters.h"
+#include "Components/DecalComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/LatentActionManager.h"
+#include "Engine/PointLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraRendererProperties.h"
+#include "NiagaraSystem.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -49,8 +58,86 @@ void FKDEncounters::FRobot::Play(FName Name)
     }
 }
 
+void FKDEncounters::FRobot::StartFall(APawn* Player)
+{
+    ACharacter* Enemy = Actor.Get();
+    FallStart = Enemy->GetActorLocation();
+    const UDecalComponent* Mark = Enemy->FindComponentByClass<UDecalComponent>();
+    const FVector Impact = Mark ? Mark->GetComponentLocation() : FallStart;
+    const FVector Direction = (Impact - Player->GetActorLocation()).GetSafeNormal2D();
+    // PlayFall tips the head towards the robot's local right.
+    // The replacement clip falls backwards, so keep the chest facing the shooter.
+    FallRotation = FRotator(0, Direction.Rotation().Yaw + 180, 0);
+    FallTime = 0;
+    Play(TEXT("PlayFall"));
+    Enemy->GetMesh()->SetPlayRate(2.f);
+    Enemy->SetActorEnableCollision(false);
+    bDown = true;
+
+    // Leave space beyond the capsule for the outstretched body.
+    constexpr float Distance = 240.f;
+    constexpr float Clearance = 80.f;
+    FHitResult Block;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(KDFall), false, Enemy);
+    Params.AddIgnoredActor(Player);
+    FallOffset = Direction * Distance;
+    if (Enemy->GetWorld()->SweepSingleByChannel(Block, FallStart, FallStart + Direction * (Distance + Clearance),
+        FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(30.f, 90.f), Params))
+        FallOffset = Direction * FMath::Max(0.f, Block.Distance - Clearance);
+}
+
+void FKDEncounters::FRobot::UpdateFall(float DeltaSeconds, UNiagaraSystem* Explosion)
+{
+    ACharacter* Enemy = Actor.Get();
+    constexpr float Flight = .65f;
+    if (FallTime < Flight)
+    {
+        const float T = FMath::Min((FallTime + DeltaSeconds) / Flight, 1.f);
+        const FVector Position = FallStart + FallOffset * (T * (2 - T)) + FVector::UpVector * (220 * T * (1 - T));
+        Enemy->SetActorLocationAndRotation(Position, FMath::RInterpConstantTo(Enemy->GetActorRotation(), FallRotation, DeltaSeconds, 480));
+    }
+    FallTime += DeltaSeconds;
+    if (FallTime < 1.2f - UE_KINDA_SMALL_NUMBER) return;
+
+    const FVector Center = Enemy->GetMesh()->GetSocketLocation(TEXT("spine_03"));
+    Enemy->SetActorHiddenInGame(true);
+    if (Explosion)
+        UNiagaraFunctionLibrary::SpawnSystemAtLocation(Enemy, Explosion, Center, FRotator::ZeroRotator,
+            FVector::OneVector, true, true, ENCPoolMethod::AutoRelease, false);
+
+    const FTransform FlashPose(Center + FVector::UpVector * 25);
+    if (APointLight* Flash = Enemy->GetWorld()->SpawnActorDeferred<APointLight>(APointLight::StaticClass(), FlashPose))
+    {
+        UPointLightComponent* Light = Flash->PointLightComponent;
+        Light->SetMobility(EComponentMobility::Movable);
+        Light->SetCastShadows(false);
+        Light->SetLightColor(FLinearColor(1.f, .32f, .06f));
+        Light->SetAttenuationRadius(230.f);
+        Light->SetIntensityUnits(ELightUnits::Lumens);
+        Light->SetIntensity(2600.f);
+        Flash->FinishSpawning(FlashPose);
+        Flash->SetLifeSpan(.13f);
+    }
+}
+
 void FKDEncounters::Initialize(UWorld* World)
 {
+    ExplosionFX.Reset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Effects/Enemy/NS_RobotExplosion.NS_RobotExplosion")));
+    if (ExplosionFX)
+    {
+        ExplosionFX->EnsureFullyLoaded();
+#if WITH_EDITOR
+        ExplosionFX->WaitForCompilationComplete(false, false);
+        TArray<UMaterialInterface*> Materials;
+        for (const FNiagaraEmitterHandle& Emitter : ExplosionFX->GetEmitterHandles())
+            Emitter.ForEachEnabledRendererWithIndex([&](const UNiagaraRendererProperties* Renderer, int32)
+            {
+                Renderer->GetUsedMaterials(nullptr, Materials);
+            });
+        for (UMaterialInterface* Material : Materials)
+            if (Material) Material->EnsureIsComplete();
+#endif
+    }
     UClass* Class = LoadClass<ACharacter>(nullptr, TEXT("/Game/Main/Enemy/BP_AdmissionRobot.BP_AdmissionRobot_C"));
     if (!Class) return;
 
@@ -108,6 +195,13 @@ void FKDEncounters::RegisterContact(AActor* OtherActor)
             Robot.bTouchedPlayer = true;
 }
 
+void FKDEncounters::UpdateFalls(float DeltaSeconds)
+{
+    for (FRobot& Robot : Robots)
+        if (Robot.bDown && Robot.Actor.IsValid() && !Robot.Actor->IsHidden())
+            Robot.UpdateFall(DeltaSeconds, ExplosionFX.Get());
+}
+
 bool FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
 {
     if (!Player || Robots.IsEmpty() || !Robots[0].Actor.IsValid()) return false;
@@ -136,9 +230,7 @@ bool FKDEncounters::Tick(float DeltaSeconds, APawn* Player, bool bFreePlay)
         if (Hit->GetPropertyValue_InContainer(Enemy))
         {
             Hit->SetPropertyValue_InContainer(Enemy, false);
-            Robot.Play(TEXT("PlayFall"));
-            Enemy->SetActorEnableCollision(false);
-            Robot.bDown = true;
+            Robot.StartFall(Player);
             ++DownCount;
             continue;
         }

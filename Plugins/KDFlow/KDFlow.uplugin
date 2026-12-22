@@ -7,6 +7,9 @@
     "Category": "Gameplay",
     "EnabledByDefault": true,
     "CanContainContent": false,
+    "Plugins": [
+        { "Name": "Niagara", "Enabled": true }
+    ],
     "Modules": [
         { "Name": "KDFlow", "Type": "Runtime", "LoadingPhase": "Default" }
     ]
