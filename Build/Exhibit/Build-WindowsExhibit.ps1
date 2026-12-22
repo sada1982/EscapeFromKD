@@ -15,6 +15,11 @@ foreach ($group in 'Config','Content') {
     if ($LASTEXITCODE -gt 7) { throw "robocopy failed ($LASTEXITCODE)." }
 }
 Copy-Item -LiteralPath (Join-Path $ProjectRoot 'myProject.uproject') -Destination $BuildCopy
+$flowDir=Join-Path $BuildCopy 'Plugins/KDFlow'
+New-Item -ItemType Directory -Path $flowDir -Force | Out-Null
+foreach ($item in 'KDFlow.uplugin','Source','Resources','Binaries') {
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot "Plugins/KDFlow/$item") -Destination $flowDir -Recurse
+}
 New-Item -ItemType Directory -Path (Join-Path $BuildCopy 'Config/Windows') -Force | Out-Null
 foreach ($file in 'Config/Windows/WindowsEngine.ini','Config/DefaultGameUserSettings.ini') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $BuildCopy $file) -Force

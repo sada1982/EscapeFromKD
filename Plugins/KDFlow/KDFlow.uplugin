@@ -1,0 +1,13 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0",
+    "FriendlyName": "Escape From KD",
+    "Description": "KDStage game sequence and presentation.",
+    "Category": "Gameplay",
+    "EnabledByDefault": true,
+    "CanContainContent": false,
+    "Modules": [
+        { "Name": "KDFlow", "Type": "Runtime", "LoadingPhase": "Default" }
+    ]
+}
