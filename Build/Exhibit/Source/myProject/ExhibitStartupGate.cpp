@@ -178,7 +178,16 @@ void FExhibitStartupGate::SwitchCorridorView(EWarmView Next, uint64 Now)
     CorridorView->bActive = Next != EWarmView::Return;
     CorridorView->bEntrance = Next == EWarmView::Entrance;
     if (Next == EWarmView::Entrance) EntranceQpc = Now;
-    if (Next == EWarmView::Corridor) CorridorQpc = Now;
+    if (Next == EWarmView::Corridor)
+    {
+        CorridorQpc = Now;
+        if (Player.IsValid())
+        {
+            if (UNiagaraSystem* Explosion = FindObject<UNiagaraSystem>(nullptr, TEXT("/Game/Effects/Enemy/NS_RobotExplosion.NS_RobotExplosion")))
+                UNiagaraFunctionLibrary::SpawnSystemAtLocation(Player.Get(), Explosion, FVector(-130, -120, 80),
+                    FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease, false);
+        }
+    }
     if (Next != EWarmView::Return && !Cover.IsValid())
     {
         SAssignNew(Cover,SBorder)
